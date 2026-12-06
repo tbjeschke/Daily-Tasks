@@ -9,7 +9,7 @@
  * Nach Änderungen an der Dateiliste CACHE_VERSION erhöhen (z. B. tasks-v2).
  */
 
-const CACHE_VERSION = 'tasks-v1';
+const CACHE_VERSION = 'tasks-v2';
 const NETWORK_TIMEOUT_MS = 3000;
 
 const ASSETS = [

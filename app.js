@@ -1,7 +1,12 @@
 'use strict';
 
 /*
- * Daily Tasks – Aufgaben des Tages mit Timer und Fristen.
+ * Daily Tasks – Aufgaben mit Timer und Fristen.
+ *
+ * Drei Aufgabentypen:
+ *   daily  – erscheint jeden Tag
+ *   weekly – erscheint an den gewählten Wochentagen (days: 1 = Mo … 7 = So)
+ *   once   – erscheint ab ihrem Datum (date: "JJJJ-MM-TT"), bis sie erledigt ist
  *
  * Grundregel für die Timer: Es werden NUR Zeitstempel gespeichert
  * (startedAt = Startzeitpunkt, elapsedMs = bis zur letzten Pause verbrauchte Zeit).
@@ -12,27 +17,44 @@
 (() => {
   const STORE_KEY = 'daily-tasks-v1';
   const BACKUP_KEY = 'daily-tasks-letzte-sicherung';
+  const GROUPS_KEY = 'daily-tasks-gruppen';
   const RING_C = 2 * Math.PI * 18; // Umfang des Timer-Rings (r = 18)
   const FREE_ARC = RING_C * 0.14; // Länge des „Sekundenzeigers“ ohne Zeitlimit
   const SOON_MS = 60 * 60 * 1000; // Frist färbt sich eine Stunde vorher orange
   const MAX_LIMIT_MIN = 1440;
   const TICK_MS = 250;
+  const KEEP_DONE_DAYS = 7; // erledigte einmalige Aufgaben werden danach gelöscht
+  const SWIPE_W = 90; // so weit rutscht eine Karte beim Wischen zur Seite
+
+  const TYPES = ['daily', 'weekly', 'once'];
+  const TYPE_NAME = { daily: 'Täglich', weekly: 'Wöchentlich', once: 'Einmalig' };
+  const DAY_SHORT = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 
   const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
   const el = {
     date: $('#date'),
+    tabToday: $('#tabToday'),
+    tabAll: $('#tabAll'),
+    viewToday: $('#viewToday'),
+    viewAll: $('#viewAll'),
     progressBar: $('#progressBar'),
     progressFill: $('#progressFill'),
     progressText: $('#progressText'),
     todayTime: $('#todayTime'),
+    main: $('#main'),
+    fab: $('#fab'),
     addForm: $('#addForm'),
     newTitle: $('#newTitle'),
     newLimit: $('#newLimit'),
     newDeadline: $('#newDeadline'),
     list: $('#taskList'),
     empty: $('#empty'),
-    tpl: $('#taskTpl'),
+    emptyTitle: $('#emptyTitle'),
+    emptyAdd: $('#emptyAdd'),
+    taskTpl: $('#taskTpl'),
+    rowTpl: $('#rowTpl'),
     sheet: $('#editSheet'),
     editForm: $('#editForm'),
     editTitle: $('#editTitle'),
@@ -46,8 +68,27 @@
     toast: $('#toast'),
   };
 
+  const groups = {};
+  $$('.group', el.viewAll).forEach((g) => {
+    groups[g.dataset.type] = {
+      box: g,
+      list: $('.rows', g),
+      count: $('.group-count', g),
+      empty: $('.group-empty', g),
+    };
+  });
+
   const ICON_PLAY = '<svg class="ico ico-fill" viewBox="0 0 24 24"><path d="M8 5.2v13.6a1 1 0 0 0 1.5.86l10.6-6.8a1 1 0 0 0 0-1.72L9.5 4.34A1 1 0 0 0 8 5.2z"/></svg>';
   const ICON_PAUSE = '<svg class="ico ico-fill" viewBox="0 0 24 24"><rect x="6" y="5" width="4.2" height="14" rx="1.3"/><rect x="13.8" y="5" width="4.2" height="14" rx="1.3"/></svg>';
+
+  /** Dezente Typ-Symbole: Wiederholungs-Pfeil, Kalender mit Wochentagen, Punkt. */
+  const TYPE_ICON = {
+    daily:
+      '<svg class="ico" viewBox="0 0 24 24"><path d="M17 3l3 3-3 3"/><path d="M4 12v-1a5 5 0 0 1 5-5h11"/><path d="M7 21l-3-3 3-3"/><path d="M20 12v1a5 5 0 0 1-5 5H4"/></svg>',
+    weekly:
+      '<svg class="ico" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8.5 3v4M15.5 3v4"/><path class="dots" d="M8 14.2h.01M12 14.2h.01M16 14.2h.01M8 17.4h.01M12 17.4h.01"/></svg>',
+    once: '<svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.6" fill="currentColor" stroke="none"/></svg>',
+  };
 
   /* ================= Zeit & Formatierung ================= */
 
@@ -56,10 +97,35 @@
   /** Lokales Datum als Schlüssel, z. B. "2026-12-06". */
   const dayKey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 
+  /** "2026-12-06" → Date (lokale Mitternacht). */
+  function dateOfKey(key) {
+    const [y, m, d] = key.split('-').map(Number);
+    return new Date(y, m - 1, d);
+  }
+
+  /** Ganze Tage von a nach b (Sommerzeit-sicher gerundet). */
+  const daysBetween = (a, b) => Math.round((dateOfKey(b) - dateOfKey(a)) / 86400000);
+
+  /** Wochentag 1 = Montag … 7 = Sonntag. */
+  const isoDay = (d) => d.getDay() || 7;
+
+  function startOfDay(ms) {
+    const d = new Date(ms);
+    d.setHours(0, 0, 0, 0);
+    return d.getTime();
+  }
+
   const dateFmt = new Intl.DateTimeFormat('de-DE', {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
+    year: 'numeric',
+  });
+  const shortDateFmt = new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: 'numeric', month: 'short' });
+  const shortDateYearFmt = new Intl.DateTimeFormat('de-DE', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
     year: 'numeric',
   });
 
@@ -96,6 +162,33 @@
     return d.getTime();
   }
 
+  /** Wochentage kurz, z. B. „Mo, Do“ oder „Mo–Fr“. */
+  function daysText(days) {
+    if (days.length === 7) return 'Jeden Tag';
+    const parts = [];
+    for (let i = 0; i < days.length; ) {
+      let j = i;
+      while (j + 1 < days.length && days[j + 1] === days[j] + 1) j++;
+      if (j - i >= 2) parts.push(`${DAY_SHORT[days[i] - 1]}–${DAY_SHORT[days[j] - 1]}`);
+      else for (let k = i; k <= j; k++) parts.push(DAY_SHORT[days[k] - 1]);
+      i = j + 1;
+    }
+    return parts.join(', ');
+  }
+
+  /** Datum kurz: „Heute“, „Morgen“, „Gestern“ oder „Fr., 11. Dez.“ */
+  function dateText(key, today = dayKey()) {
+    const diff = daysBetween(today, key);
+    if (diff === 0) return 'Heute';
+    if (diff === 1) return 'Morgen';
+    if (diff === -1) return 'Gestern';
+    const d = dateOfKey(key);
+    const sameYear = d.getFullYear() === dateOfKey(today).getFullYear();
+    return (sameYear ? shortDateFmt : shortDateYearFmt).format(d);
+  }
+
+  const overdueText = (n) => (n <= 1 ? 'Überfällig seit gestern' : `Überfällig seit ${n} Tagen`);
+
   /* ================= Daten ================= */
 
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -115,20 +208,50 @@
     return /^([01]\d|2[0-3]):[0-5]\d$/.test(s) ? s : null;
   }
 
-  function makeTask(title, limitMin, deadline) {
+  function cleanDate(v) {
+    const s = String(v || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+    return dayKey(dateOfKey(s)) === s ? s : null; // z. B. 2026-02-31 aussortieren
+  }
+
+  function cleanDays(v) {
+    if (!Array.isArray(v)) return [];
+    const set = new Set(v.map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 7));
+    return Array.from(set).sort((a, b) => a - b);
+  }
+
+  /**
+   * Typ, Wochentage und Datum prüfen. Fehlt etwas, wird die Aufgabe nie verworfen:
+   * Ohne gültigen Typ oder ohne Wochentage wird sie täglich, ohne Datum gilt heute.
+   */
+  function cleanSchedule(type, days, date) {
+    let ty = TYPES.includes(type) ? type : 'daily';
+    const d = cleanDays(days);
+    let dt = cleanDate(date);
+    if (ty === 'weekly' && !d.length) ty = 'daily';
+    if (ty === 'once' && !dt) dt = dayKey();
+    return { type: ty, days: ty === 'weekly' ? d : [], date: ty === 'once' ? dt : null };
+  }
+
+  function makeTask(title, limitMin, deadline, sched) {
     return {
       id: uid(),
       title,
+      type: sched.type,
+      days: sched.days,
+      date: sched.date,
       limitMin,
       deadline,
       done: false,
       doneAt: null,
       elapsedMs: 0,
       startedAt: null,
+      priorMs: 0, // vor dem heutigen Tag gemessene Zeit (nur einmalige Aufgaben über Mitternacht)
       alarmed: false,
     };
   }
 
+  /** Liest eine gespeicherte Aufgabe. Alte Aufgaben ohne Typ werden zu täglichen. */
   function normalizeTask(raw) {
     if (!raw || typeof raw !== 'object') return null;
     const title = cleanTitle(raw.title);
@@ -137,15 +260,18 @@
     const t = {
       id: typeof raw.id === 'string' && raw.id ? raw.id : uid(),
       title,
+      ...cleanSchedule(raw.type, raw.days, raw.date),
       limitMin: cleanLimit(raw.limitMin),
       deadline: cleanDeadline(raw.deadline),
       done: raw.done === true,
       doneAt: num(raw.doneAt) || null,
       elapsedMs: num(raw.elapsedMs),
       startedAt: num(raw.startedAt) || null,
+      priorMs: num(raw.priorMs),
       alarmed: raw.alarmed === true,
     };
     if (t.done) t.startedAt = null;
+    if (t.done && !t.doneAt) t.doneAt = Date.now();
     return t;
   }
 
@@ -203,20 +329,72 @@
 
   let state = load();
 
+  /* ================= Fälligkeit ================= */
+
+  /** Ist die Aufgabe am Tag `key` in der Liste „Heute“? */
+  function isDueOn(t, key) {
+    if (t.type === 'daily') return true;
+    if (t.type === 'weekly') return t.days.includes(isoDay(dateOfKey(key)));
+    // Einmalig: ab dem Datum sichtbar, bis sie erledigt ist; am Tag des Abhakens noch sichtbar.
+    if (t.date > key) return false;
+    return !t.done || dayKey(new Date(t.doneAt)) === key;
+  }
+
+  /** Tage seit dem Datum einer offenen einmaligen Aufgabe (0 = nicht überfällig). */
+  function overdueDays(t, key) {
+    if (t.type !== 'once' || t.done || t.date >= key) return 0;
+    return daysBetween(t.date, key);
+  }
+
+  /** Aufgaben für „Heute“: überfällige, dann mit Frist nach Uhrzeit, dann alle übrigen. */
+  function todayTasks(key = dayKey()) {
+    const rank = (t) => (overdueDays(t, key) ? 0 : t.deadline ? 1 : 2);
+    return state.tasks
+      .map((t, i) => ({ t, i, r: rank(t) }))
+      .filter(({ t }) => isDueOn(t, key))
+      .sort((a, b) => {
+        if (a.r !== b.r) return a.r - b.r;
+        if (a.r === 0 && a.t.date !== b.t.date) return a.t.date < b.t.date ? -1 : 1;
+        if (a.r === 1 && a.t.deadline !== b.t.deadline) return a.t.deadline < b.t.deadline ? -1 : 1;
+        return a.i - b.i;
+      })
+      .map(({ t }) => t);
+  }
+
+  /** Wann eine Aufgabe erscheint, z. B. „Mo, Do“ oder „Fr., 11. Dez.“ */
+  function whenText(t) {
+    if (t.type === 'weekly') return daysText(t.days);
+    if (t.type === 'once') return daysBetween(dayKey(), t.date) === 1 ? 'morgen' : dateText(t.date);
+    return 'jeden Tag';
+  }
+
   /* ================= Tageswechsel ================= */
 
   /**
-   * Prüft das gespeicherte Datum. Ist ein neuer Tag angebrochen, werden
-   * Häkchen, Timer und gemessene Zeiten zurückgesetzt. Zeitlimit und Frist bleiben.
+   * Prüft das gespeicherte Datum. Ist ein neuer Tag angebrochen:
+   * – tägliche und wöchentliche Aufgaben: Häkchen, Timer und gemessene Zeit zurücksetzen,
+   *   Zeitlimit und Frist bleiben;
+   * – einmalige Aufgaben: offene bleiben (gemessene Zeit bleibt, ein laufender Timer stoppt
+   *   um Mitternacht), erledigte verschwinden aus „Heute“ und werden nach 7 Tagen gelöscht.
    */
   function checkDay() {
     const today = dayKey();
     if (state.day === today) return false;
+    const midnight = startOfDay(Date.now());
+    state.tasks = state.tasks.filter(
+      (t) => !(t.type === 'once' && t.done && daysBetween(dayKey(new Date(t.doneAt)), today) >= KEEP_DONE_DAYS),
+    );
     state.tasks.forEach((t) => {
+      if (t.type === 'once') {
+        if (t.startedAt && t.startedAt < midnight) pauseTask(t, midnight);
+        t.priorMs = t.elapsedMs;
+        return;
+      }
       t.done = false;
       t.doneAt = null;
       t.elapsedMs = 0;
       t.startedAt = null;
+      t.priorMs = 0;
       t.alarmed = false;
     });
     state.day = today;
@@ -227,10 +405,12 @@
 
   /* ================= Aktionen ================= */
 
-  function addTask(title, limitMin, deadline) {
-    state.tasks.push(makeTask(title, limitMin, deadline));
+  function addTask(title, limitMin, deadline, sched) {
+    const t = makeTask(title, limitMin, deadline, sched);
+    state.tasks.push(t);
     save();
     renderAll();
+    return t;
   }
 
   function setDone(id, done) {
@@ -272,20 +452,27 @@
     if (!t) return;
     t.startedAt = null;
     t.elapsedMs = 0;
+    t.priorMs = 0;
     t.alarmed = false;
     save();
     renderAll();
   }
 
-  function updateTask(id, title, limitMin, deadline) {
+  function updateTask(id, title, limitMin, deadline, sched) {
     const t = findTask(id);
     if (!t) return;
+    const now = Date.now();
     t.title = title;
     t.limitMin = limitMin;
     t.deadline = deadline;
+    t.type = sched.type;
+    t.days = sched.days;
+    t.date = sched.date;
+    // Heute nicht mehr fällig → ein laufender Timer pausiert.
+    if (!isDueOn(t, dayKey())) pauseTask(t, now);
     // Neues Limit noch nicht erreicht → Alarm wieder scharf schalten.
     // Bereits überschritten → rot markieren, aber nicht sofort piepen.
-    t.alarmed = limitMin ? elapsedOf(t, Date.now()) >= limitMin * 60000 : false;
+    t.alarmed = limitMin ? elapsedOf(t, now) >= limitMin * 60000 : false;
     save();
     renderAll();
   }
@@ -313,9 +500,12 @@
       el.date.textContent = text;
     }
 
-    const total = state.tasks.length;
-    const done = state.tasks.filter((t) => t.done).length;
-    const label = total ? `${done} von ${total} erledigt` : 'Noch keine Aufgaben';
+    // Der Fortschritt zählt nur die Aufgaben von heute.
+    const due = todayTasks();
+    const total = due.length;
+    const done = due.filter((t) => t.done).length;
+    let label = `${done} von ${total} erledigt`;
+    if (!total) label = state.tasks.length ? 'Nichts fällig' : 'Noch keine Aufgaben';
     el.progressText.textContent = label;
     el.progressFill.style.width = total ? `${(done / total) * 100}%` : '0%';
     el.progressBar.setAttribute('aria-valuemax', String(total));
@@ -323,24 +513,30 @@
     el.progressBar.setAttribute('aria-valuetext', label);
   }
 
-  function renderList() {
+  function labelActions(li, t) {
+    $('[data-action="edit"]', li).setAttribute('aria-label', `„${t.title}“ bearbeiten`);
+    $('[data-action="delete"]', li).setAttribute('aria-label', `„${t.title}“ löschen`);
+  }
+
+  function renderToday() {
+    const list = todayTasks();
     const frag = document.createDocumentFragment();
-    state.tasks.forEach((t) => {
-      const li = el.tpl.content.firstElementChild.cloneNode(true);
+    list.forEach((t) => {
+      const li = el.taskTpl.content.firstElementChild.cloneNode(true);
       li.dataset.id = t.id;
       li.classList.toggle('done', t.done);
       li.classList.toggle('running', Boolean(t.startedAt));
       li.classList.toggle('free', !t.limitMin);
 
       $('.task-title', li).textContent = t.title;
+      const ico = $('.type-ico', li);
+      ico.innerHTML = TYPE_ICON[t.type];
+      ico.setAttribute('aria-label', TYPE_NAME[t.type]);
+
       const cb = $('input[type="checkbox"]', li);
       cb.checked = t.done;
       cb.setAttribute('aria-label', `Erledigt: ${t.title}`);
-
-      $('[data-action="edit"]', li).setAttribute('aria-label', `„${t.title}“ bearbeiten`);
-      const del = $('[data-action="delete"]', li);
-      del.setAttribute('aria-label', `„${t.title}“ löschen`);
-      if (armedDelete === t.id) armDeleteButton(del, t);
+      labelActions(li, t);
 
       const play = $('.play', li);
       $('.play-ico', play).innerHTML = t.startedAt ? ICON_PAUSE : ICON_PLAY;
@@ -353,7 +549,60 @@
       frag.append(li);
     });
     el.list.replaceChildren(frag);
-    el.empty.hidden = state.tasks.length > 0;
+    el.empty.hidden = list.length > 0;
+    el.emptyTitle.textContent = state.tasks.length ? 'Heute ist nichts offen' : 'Lege deine erste Aufgabe an';
+  }
+
+  function makeRow(t, today) {
+    const li = el.rowTpl.content.firstElementChild.cloneNode(true);
+    li.dataset.id = t.id;
+    $('.type-ico', li).innerHTML = TYPE_ICON[t.type];
+    $('.row-title', li).textContent = t.title;
+    labelActions(li, t);
+
+    const parts = [];
+    if (t.type === 'weekly') parts.push([daysText(t.days)]);
+    if (t.type === 'once') {
+      const late = overdueDays(t, today);
+      if (t.done) parts.push(['Erledigt']);
+      else if (late) parts.push([overdueText(late), 'late']);
+      else parts.push([dateText(t.date, today)]);
+      li.classList.toggle('done', t.done);
+    }
+    if (t.limitMin) parts.push([`Limit ${humanMin(t.limitMin)}`]);
+    if (t.deadline) parts.push([`bis ${t.deadline} Uhr`]);
+
+    const meta = $('.row-meta', li);
+    meta.replaceChildren(
+      ...parts.map(([txt, cls]) => {
+        const s = document.createElement('span');
+        s.textContent = txt;
+        if (cls) s.className = cls;
+        return s;
+      }),
+    );
+    meta.hidden = parts.length === 0;
+    return li;
+  }
+
+  function renderAllView() {
+    const today = dayKey();
+    TYPES.forEach((type) => {
+      const g = groups[type];
+      let list = state.tasks.filter((t) => t.type === type);
+      if (type === 'once') {
+        // offene zuerst, jeweils nach Datum
+        list = list
+          .map((t, i) => ({ t, i }))
+          .sort((a, b) => Number(a.t.done) - Number(b.t.done) || (a.t.date < b.t.date ? -1 : a.t.date > b.t.date ? 1 : a.i - b.i))
+          .map(({ t }) => t);
+      }
+      const frag = document.createDocumentFragment();
+      list.forEach((t) => frag.append(makeRow(t, today)));
+      g.list.replaceChildren(frag);
+      g.count.textContent = String(list.length);
+      g.empty.hidden = list.length > 0;
+    });
   }
 
   const setText = (node, txt) => {
@@ -362,13 +611,12 @@
 
   /** Aktualisiert alle zeitabhängigen Teile. Wird bei jedem Tick aufgerufen. */
   function updateLive(now = Date.now()) {
-    let totalMs = 0;
+    const today = dayKey(new Date(now));
 
     for (const li of el.list.children) {
       const t = findTask(li.dataset.id);
       if (!t) continue;
       const spent = elapsedOf(t, now);
-      totalMs += spent;
       const running = Boolean(t.startedAt);
 
       // --- Timer
@@ -408,17 +656,21 @@
       setText($('.play-label', li), running ? 'Pause' : spent > 0 ? 'Weiter' : 'Start');
       $('[data-action="reset"]', li).disabled = spent <= 0 && !running;
 
-      // --- Frist & Erledigt-Hinweis
+      // --- Überfällig, Frist & Erledigt-Hinweis
       const meta = $('.task-meta', li);
+      const late = overdueDays(t, today);
+      const lateNote = $('.overdue-note', li);
       const dl = $('.deadline', li);
       const doneNote = $('.done-note', li);
+      lateNote.hidden = !late;
+      if (late) setText(lateNote, overdueText(late));
       if (t.done) {
         dl.hidden = true;
         doneNote.hidden = false;
         setText(doneNote, doneText(spent));
       } else {
         doneNote.hidden = true;
-        if (t.deadline) {
+        if (t.deadline && !late) {
           dl.hidden = false;
           const diff = deadlineAt(t.deadline, now) - now;
           setText($('.dl-at', dl), `bis ${t.deadline} Uhr`);
@@ -433,15 +685,20 @@
           dl.hidden = true;
         }
       }
-      meta.classList.toggle('is-empty', dl.hidden && doneNote.hidden);
+      meta.classList.toggle('is-empty', dl.hidden && doneNote.hidden && lateNote.hidden);
     }
 
+    // Heute verbrachte Zeit aller Aufgaben (ohne Zeit von früheren Tagen)
+    let totalMs = 0;
+    for (const t of state.tasks) totalMs += Math.max(0, elapsedOf(t, now) - t.priorMs);
     setText(el.todayTime, `Heute mit Aufgaben verbracht: ${humanMin(Math.floor(totalMs / 60000))}`);
   }
 
   function renderAll() {
+    resetSwipe();
     renderHeader();
-    renderList();
+    renderToday();
+    renderAllView();
     updateLive();
     renderBackupInfo();
   }
@@ -569,12 +826,95 @@
     toastTimer = setTimeout(() => el.toast.classList.remove('show'), ms);
   }
 
-  /* ================= Anlegen ================= */
+  /* ================= Typ-Auswahl (Hinzufügen & Bearbeiten) ================= */
 
-  const syncAddOpen = () => {
-    el.addForm.classList.toggle('open', el.newTitle.value.trim().length > 0);
-  };
-  el.newTitle.addEventListener('input', syncAddOpen);
+  /** Verbindet Typ-Auswahl, Wochentage, Datum und „Timer und Frist“ eines Formulars. */
+  function scheduleFields(form) {
+    const radios = $$('input[name="type"]', form);
+    const daysBox = $('.days', form);
+    const dayInputs = $$('input', daysBox);
+    const dateBox = $('.date-field', form);
+    const dateInput = $('.date-input', form);
+    const moreBtn = $('.more-btn', form);
+    const more = $('.more', form);
+
+    const type = () => (radios.find((r) => r.checked) || radios[0]).value;
+
+    function sync() {
+      const ty = type();
+      daysBox.hidden = ty !== 'weekly';
+      dateBox.hidden = ty !== 'once';
+      // Sinnvolle Vorgaben: heutiger Wochentag bzw. heutiges Datum
+      if (ty === 'weekly' && !dayInputs.some((i) => i.checked)) dayInputs[isoDay(new Date()) - 1].checked = true;
+      if (ty === 'once' && !cleanDate(dateInput.value)) dateInput.value = dayKey();
+    }
+
+    function setMore(open) {
+      more.hidden = !open;
+      moreBtn.setAttribute('aria-expanded', String(open));
+    }
+
+    radios.forEach((r) => r.addEventListener('change', sync));
+    moreBtn.addEventListener('click', () => setMore(more.hidden));
+
+    return {
+      /** Gewählte Werte oder null (dann wurde ein Hinweis gezeigt). */
+      get() {
+        const ty = type();
+        const days = dayInputs.filter((i) => i.checked).map((i) => Number(i.value));
+        if (ty === 'weekly' && !days.length) {
+          toast('Bitte wähle mindestens einen Wochentag');
+          return null;
+        }
+        return cleanSchedule(ty, days, dateInput.value);
+      },
+      set(sched, open) {
+        radios.forEach((r) => {
+          r.checked = r.value === sched.type;
+        });
+        dayInputs.forEach((i) => {
+          i.checked = sched.days.includes(Number(i.value));
+        });
+        dateInput.value = sched.date || '';
+        sync();
+        setMore(open);
+      },
+      openMore: () => setMore(true),
+    };
+  }
+
+  const addFields = scheduleFields(el.addForm);
+  const editFields = scheduleFields(el.editForm);
+
+  /* ================= Hinzufügen ================= */
+
+  const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function setAddOpen(open) {
+    el.addForm.hidden = !open;
+    el.fab.classList.toggle('open', open);
+    el.fab.setAttribute('aria-expanded', String(open));
+    el.fab.setAttribute('aria-label', open ? 'Eingabe schließen' : 'Neue Aufgabe');
+    if (open) {
+      el.newTitle.value = '';
+      el.newLimit.value = '';
+      el.newDeadline.value = '';
+      addFields.set({ type: 'daily', days: [], date: null }, false); // Standard: Täglich
+      el.newTitle.focus({ preventScroll: true });
+      el.addForm.scrollIntoView({ block: 'start', behavior: reduceMotion() ? 'auto' : 'smooth' });
+    } else if (el.addForm.contains(document.activeElement)) {
+      document.activeElement.blur();
+    }
+  }
+
+  el.fab.addEventListener('click', () => setAddOpen(el.addForm.hidden));
+  el.emptyAdd.addEventListener('click', () => setAddOpen(true));
+  el.addForm.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      setAddOpen(false);
+      el.fab.focus();
+    }
+  });
 
   el.addForm.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -583,49 +923,259 @@
       el.newTitle.focus();
       return;
     }
+    const sched = addFields.get();
+    if (!sched) return;
     const rawLimit = el.newLimit.value;
     const limit = cleanLimit(rawLimit);
     if (rawLimit !== '' && limit === null) {
+      addFields.openMore();
       toast(`Zeitlimit bitte zwischen 1 und ${MAX_LIMIT_MIN} Minuten`);
       el.newLimit.focus();
       return;
     }
-    addTask(title, limit, cleanDeadline(el.newDeadline.value));
-    el.addForm.reset();
-    syncAddOpen();
+    const t = addTask(title, limit, cleanDeadline(el.newDeadline.value), sched);
+    // Typ und Tage bleiben für die nächste Aufgabe stehen, der Rest wird geleert.
+    el.newTitle.value = '';
+    el.newLimit.value = '';
+    el.newDeadline.value = '';
     el.newTitle.focus();
+    if (!isDueOn(t, dayKey())) toast(`Gespeichert für ${whenText(t)}`);
+  });
+
+  /* ================= Reiter: Heute / Alle Aufgaben ================= */
+
+  function setView(view) {
+    const all = view === 'all';
+    el.tabToday.setAttribute('aria-selected', String(!all));
+    el.tabAll.setAttribute('aria-selected', String(all));
+    el.tabToday.tabIndex = all ? -1 : 0;
+    el.tabAll.tabIndex = all ? 0 : -1;
+    el.viewToday.hidden = all;
+    el.viewAll.hidden = !all;
+    if (openLi) closeSwipe(openLi, false);
+  }
+
+  el.tabToday.addEventListener('click', () => setView('today'));
+  el.tabAll.addEventListener('click', () => setView('all'));
+  el.tabToday.parentElement.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    const toAll = el.tabAll.getAttribute('aria-selected') !== 'true';
+    setView(toAll ? 'all' : 'today');
+    (toAll ? el.tabAll : el.tabToday).focus();
+  });
+
+  // Auf- und Zugeklappt-Zustand der Gruppen merken
+  let groupState = {};
+  try {
+    groupState = JSON.parse(localStorage.getItem(GROUPS_KEY)) || {};
+  } catch (e) {
+    groupState = {};
+  }
+  Object.entries(groups).forEach(([type, g]) => {
+    if (groupState[type] === false) g.box.open = false;
+    g.box.addEventListener('toggle', () => {
+      groupState[type] = g.box.open;
+      if (!g.box.open && openLi && g.box.contains(openLi)) closeSwipe(openLi, false);
+      try {
+        localStorage.setItem(GROUPS_KEY, JSON.stringify(groupState));
+      } catch (e) {
+        /* egal */
+      }
+    });
+  });
+
+  /* ================= Wischgeste ================= */
+
+  // Karte nach links wischen → Bearbeiten (grau) und Löschen (rot) erscheinen rechts daneben.
+  // Pointer-Events + touch-action: pan-y: Senkrechtes Scrollen bleibt beim Browser,
+  // nur klar waagerechte Bewegungen werden zur Wischgeste.
+
+  let openLi = null; // die eine offene Karte
+  let drag = null;
+  let swallowClickUntil = 0;
+
+  const cardOf = (li) => li.firstElementChild; // .card
+
+  function setOffset(li, x, animate) {
+    const card = cardOf(li);
+    card.style.transition = animate ? '' : 'none';
+    card.style.transform = x ? `translate3d(${x}px, 0, 0)` : '';
+    if (x < 0) li.classList.add('reveal');
+  }
+
+  function openSwipe(li) {
+    if (openLi && openLi !== li) closeSwipe(openLi, true);
+    setOffset(li, -SWIPE_W, true);
+    li.classList.add('open');
+    openLi = li;
+  }
+
+  function closeSwipe(li, animate) {
+    if (!li) return;
+    if (armed && li.contains(armed.btn)) disarmDelete();
+    setOffset(li, 0, animate);
+    li.classList.remove('open');
+    if (openLi === li) openLi = null;
+    const hide = () => {
+      if (!li.classList.contains('open') && !(drag && drag.li === li)) li.classList.remove('reveal');
+    };
+    if (animate && !reduceMotion()) setTimeout(hide, 220);
+    else hide();
+  }
+
+  /** Nach dem Neuzeichnen der Listen gibt es keine offene Karte mehr. */
+  function resetSwipe() {
+    openLi = null;
+    drag = null;
+    if (armed) {
+      clearTimeout(armedTimer);
+      armed = null;
+    }
+  }
+
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (!e.isPrimary || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      const target = e.target instanceof Element ? e.target : null;
+      if (!target) return;
+      swallowClickUntil = 0; // jede neue Berührung ist ein eigener Tipp
+      const li = target.closest('.swipe');
+      const inActions = Boolean(li && target.closest('.actions'));
+      // Tipp neben die offene Karte schließt sie; in den Listen löst der Tipp sonst nichts aus.
+      if (openLi && li !== openLi) {
+        closeSwipe(openLi, true);
+        if (target.closest('.tasks, .rows')) swallowClickUntil = performance.now() + 1500;
+      }
+      if (!li || inActions || el.sheet.open) return;
+      drag = {
+        li,
+        id: e.pointerId,
+        x0: e.clientX,
+        y0: e.clientY,
+        base: li === openLi ? -SWIPE_W : 0,
+        x: li === openLi ? -SWIPE_W : 0,
+        axis: null,
+        lastX: e.clientX,
+        lastT: e.timeStamp,
+        vx: 0,
+      };
+    },
+    { passive: true },
+  );
+
+  document.addEventListener(
+    'pointermove',
+    (e) => {
+      if (!drag || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.x0;
+      const dy = e.clientY - drag.y0;
+      if (!drag.axis) {
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+        if (Math.abs(dx) <= Math.abs(dy) * 1.4) {
+          drag = null; // eher senkrecht: der Browser scrollt
+          return;
+        }
+        drag.axis = 'x';
+        if (openLi && openLi !== drag.li) closeSwipe(openLi, true);
+        drag.li.classList.add('reveal');
+        try {
+          cardOf(drag.li).setPointerCapture(e.pointerId);
+        } catch (err) {
+          /* nicht nötig */
+        }
+      }
+      let x = drag.base + dx;
+      if (x > 0) x = 0;
+      if (x < -SWIPE_W) x = -SWIPE_W + (x + SWIPE_W) * 0.25; // leichter Widerstand
+      const dt = e.timeStamp - drag.lastT;
+      if (dt > 0) drag.vx = (e.clientX - drag.lastX) / dt;
+      drag.lastX = e.clientX;
+      drag.lastT = e.timeStamp;
+      drag.x = x;
+      setOffset(drag.li, x, false);
+    },
+    { passive: true },
+  );
+
+  function endDrag(e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    const d = drag;
+    drag = null;
+    if (d.axis === 'x') {
+      swallowClickUntil = performance.now() + 400;
+      const fling = e.type === 'pointerup' ? d.vx : 0;
+      const open = fling < -0.4 || (fling <= 0.4 && d.x < -SWIPE_W / 2);
+      if (open) openSwipe(d.li);
+      else closeSwipe(d.li, true);
+    } else if (e.type === 'pointerup' && d.li === openLi) {
+      // Tipp auf die offene Karte schließt sie wieder
+      closeSwipe(d.li, true);
+      swallowClickUntil = performance.now() + 400;
+    }
+  }
+  document.addEventListener('pointerup', endDrag, { passive: true });
+  document.addEventListener('pointercancel', endDrag, { passive: true });
+
+  // Während einer waagerechten Wischbewegung nicht zusätzlich scrollen (Safari).
+  el.main.addEventListener(
+    'touchmove',
+    (e) => {
+      if (drag && drag.axis === 'x' && e.cancelable) e.preventDefault();
+    },
+    { passive: false },
+  );
+
+  // Ein Tipp, der nur eine Karte geschlossen oder gewischt hat, löst nichts anderes aus.
+  document.addEventListener(
+    'click',
+    (e) => {
+      if (performance.now() < swallowClickUntil) {
+        swallowClickUntil = 0;
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    },
+    true,
+  );
+
+  // Tastatur: Fokus auf Bearbeiten/Löschen öffnet die Karte, Fokus woanders schließt sie.
+  document.addEventListener('focusin', (e) => {
+    const target = e.target instanceof Element ? e.target : null;
+    if (!target) return;
+    const act = target.closest('.swipe .actions');
+    if (act) {
+      const li = act.closest('.swipe');
+      if (li !== openLi) openSwipe(li);
+    } else if (openLi && !openLi.contains(target)) {
+      closeSwipe(openLi, true);
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && openLi && !el.sheet.open) closeSwipe(openLi, true);
   });
 
   /* ================= Karten-Aktionen ================= */
 
-  let armedDelete = null;
+  let armed = null; // { id, btn } – Löschen wartet auf Bestätigung
   let armedTimer = 0;
-
-  function armDeleteButton(btn, t) {
-    btn.classList.add('armed');
-    btn.setAttribute('aria-label', `„${t.title}“ wirklich löschen? Zum Bestätigen erneut tippen`);
-  }
 
   function disarmDelete() {
     clearTimeout(armedTimer);
-    if (!armedDelete) return;
-    const li = el.list.querySelector(`[data-id="${CSS.escape(armedDelete)}"]`);
-    const t = findTask(armedDelete);
-    armedDelete = null;
-    if (li && t) {
-      const btn = $('[data-action="delete"]', li);
-      btn.classList.remove('armed');
-      btn.setAttribute('aria-label', `„${t.title}“ löschen`);
-    }
+    if (!armed) return;
+    const { id, btn } = armed;
+    armed = null;
+    btn.classList.remove('armed');
+    const t = findTask(id);
+    if (t) btn.setAttribute('aria-label', `„${t.title}“ löschen`);
   }
 
   function onDelete(id, btn) {
-    if (armedDelete === id) {
+    if (armed && armed.id === id && armed.btn === btn) {
       clearTimeout(armedTimer);
-      armedDelete = null;
-      const li = btn.closest('.task');
-      const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      if (li && !reduce) {
+      armed = null;
+      const li = btn.closest('.swipe');
+      if (li && !reduceMotion()) {
         li.classList.add('leaving');
         setTimeout(() => removeTask(id), 180);
       } else {
@@ -637,30 +1187,37 @@
     disarmDelete();
     const t = findTask(id);
     if (!t) return;
-    armedDelete = id;
-    armDeleteButton(btn, t);
+    armed = { id, btn };
+    btn.classList.add('armed');
+    btn.setAttribute('aria-label', `„${t.title}“ wirklich löschen? Zum Bestätigen erneut tippen`);
     armedTimer = setTimeout(disarmDelete, 3000);
   }
 
   el.list.addEventListener('change', (e) => {
     const cb = e.target.closest('[data-action="done"]');
     if (!cb) return;
-    const li = cb.closest('.task');
+    const li = cb.closest('.swipe');
     disarmDelete();
     setDone(li.dataset.id, cb.checked);
   });
 
-  el.list.addEventListener('click', (e) => {
+  function onCardClick(e) {
     const btn = e.target.closest('button[data-action]');
     if (!btn) return;
-    const id = btn.closest('.task').dataset.id;
+    const li = btn.closest('.swipe');
+    if (!li) return;
+    const id = li.dataset.id;
     const action = btn.dataset.action;
     if (action !== 'delete') disarmDelete();
     if (action === 'timer') toggleTimer(id);
     else if (action === 'reset') resetTimer(id);
-    else if (action === 'edit') openEdit(id);
-    else if (action === 'delete') onDelete(id, btn);
-  });
+    else if (action === 'edit') {
+      closeSwipe(li, true);
+      openEdit(id);
+    } else if (action === 'delete') onDelete(id, btn);
+  }
+  el.list.addEventListener('click', onCardClick);
+  el.viewAll.addEventListener('click', onCardClick);
 
   /* ================= Bearbeiten ================= */
 
@@ -677,7 +1234,10 @@
     el.editTitle.value = t.title;
     el.editLimit.value = t.limitMin ?? '';
     el.editDeadline.value = t.deadline ?? '';
+    editFields.set(t, Boolean(t.limitMin || t.deadline));
     syncClearDeadline();
+    // Fokus nicht auf dem Stift lassen, sonst öffnet sich die Karte nach dem Schließen wieder.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     if (typeof el.sheet.showModal === 'function') el.sheet.showModal();
     else el.sheet.setAttribute('open', '');
   }
@@ -711,16 +1271,21 @@
       el.editTitle.focus();
       return;
     }
+    const sched = editFields.get();
+    if (!sched) return;
     const rawLimit = el.editLimit.value;
     const limit = cleanLimit(rawLimit);
     if (rawLimit !== '' && limit === null) {
+      editFields.openMore();
       toast(`Zeitlimit bitte zwischen 1 und ${MAX_LIMIT_MIN} Minuten`);
       el.editLimit.focus();
       return;
     }
-    updateTask(editingId, title, limit, cleanDeadline(el.editDeadline.value));
+    const id = editingId;
+    updateTask(id, title, limit, cleanDeadline(el.editDeadline.value), sched);
     closeEdit();
-    toast('Änderungen gespeichert');
+    const t = findTask(id);
+    toast(t && !isDueOn(t, dayKey()) ? `Gespeichert für ${whenText(t)}` : 'Änderungen gespeichert');
   });
 
   /* ================= Backup: Export & Import ================= */
@@ -771,9 +1336,19 @@
   el.exportBtn.addEventListener('click', () => {
     const data = {
       app: 'Daily Tasks',
-      format: 1,
+      format: 2,
       exportedAt: new Date().toISOString(),
-      tasks: state.tasks.map((t) => ({ title: t.title, limitMin: t.limitMin, deadline: t.deadline })),
+      // Erledigte einmalige Aufgaben sind abgeschlossen und kommen nicht ins Backup.
+      tasks: state.tasks
+        .filter((t) => !(t.type === 'once' && t.done))
+        .map((t) => ({
+          title: t.title,
+          type: t.type,
+          days: t.days,
+          date: t.date,
+          limitMin: t.limitMin,
+          deadline: t.deadline,
+        })),
     };
     const name = `daily-tasks-backup-${dayKey()}.json`;
     const file = new File([JSON.stringify(data, null, 2)], name, { type: 'application/json' });
@@ -807,6 +1382,7 @@
     toast('Backup heruntergeladen');
   });
 
+  /** Liest Backups im neuen und im alten Format (ohne Typ → täglich). */
   function parseBackup(text) {
     let data;
     try {
@@ -819,7 +1395,8 @@
     const tasks = list
       .map((r) => {
         const title = cleanTitle(r && r.title);
-        return title ? makeTask(title, cleanLimit(r.limitMin), cleanDeadline(r.deadline)) : null;
+        if (!title) return null;
+        return makeTask(title, cleanLimit(r.limitMin), cleanDeadline(r.deadline), cleanSchedule(r.type, r.days, r.date));
       })
       .filter(Boolean);
     if (!tasks.length) throw new Error('Die Datei enthält keine gültigen Aufgaben.');
@@ -850,8 +1427,12 @@
 
   /* ================= Start ================= */
 
-  checkDay(); // gespeichertes Datum prüfen, ggf. Tages-Reset
-  renderAll();
+  $$('[data-icon]').forEach((node) => {
+    node.innerHTML = TYPE_ICON[node.dataset.icon] || '';
+  });
+
+  if (!checkDay()) renderAll(); // gespeichertes Datum prüfen, ggf. Tages-Reset
+  save(); // alte Daten liegen danach im neuen Format vor
   tick(); // Alarm prüfen, falls ein Limit abgelaufen ist, während die App zu war
   setInterval(tick, TICK_MS);
 

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Daily Tasks</title>
-  <meta name="description" content="Tägliche Aufgaben mit Timer und Fristen">
+  <meta name="description" content="Tägliche, wöchentliche und einmalige Aufgaben mit Timer und Fristen">
 
   <!-- iOS: Vollbild-App vom Home-Bildschirm -->
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -25,6 +25,11 @@
     <header class="head">
       <h1 class="date" id="date">Heute</h1>
 
+      <div class="tabs" role="tablist" aria-label="Ansicht">
+        <button type="button" class="tab" role="tab" id="tabToday" aria-selected="true" aria-controls="viewToday">Heute</button>
+        <button type="button" class="tab" role="tab" id="tabAll" aria-selected="false" aria-controls="viewAll" tabindex="-1">Alle Aufgaben</button>
+      </div>
+
       <div class="progress-track" id="progressBar" role="progressbar" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
         <div class="progress-fill" id="progressFill"></div>
       </div>
@@ -32,29 +37,92 @@
       <p class="today-time" id="todayTime">Heute mit Aufgaben verbracht: 0 Min</p>
     </header>
 
-    <main class="main">
-      <form class="add" id="addForm" autocomplete="off">
+    <main class="main" id="main">
+      <form class="add" id="addForm" autocomplete="off" novalidate hidden>
         <div class="add-row">
           <label class="sr-only" for="newTitle">Neue Aufgabe</label>
-          <input id="newTitle" type="text" placeholder="Was steht heute an?" maxlength="200" enterkeyhint="done">
+          <input id="newTitle" type="text" placeholder="Was steht an?" maxlength="200" enterkeyhint="done">
           <button class="add-btn" type="submit" aria-label="Aufgabe hinzufügen">
             <svg class="ico ico-bold" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
           </button>
         </div>
-        <div class="add-options">
-          <label class="mini">
-            <span>Zeitlimit in Min</span>
-            <input id="newLimit" type="number" inputmode="numeric" min="1" max="1440" placeholder="ohne">
+        <div class="sched add-sched">
+          <div class="type-pick" role="radiogroup" aria-label="Wiederholung">
+            <label class="seg"><input type="radio" name="type" value="daily" checked><span>Täglich</span></label>
+            <label class="seg"><input type="radio" name="type" value="weekly"><span>Wöchentlich</span></label>
+            <label class="seg"><input type="radio" name="type" value="once"><span>Einmalig</span></label>
+          </div>
+          <div class="days" role="group" aria-label="Wochentage" hidden>
+            <label class="day"><input type="checkbox" value="1" aria-label="Montag"><span aria-hidden="true">Mo</span></label>
+            <label class="day"><input type="checkbox" value="2" aria-label="Dienstag"><span aria-hidden="true">Di</span></label>
+            <label class="day"><input type="checkbox" value="3" aria-label="Mittwoch"><span aria-hidden="true">Mi</span></label>
+            <label class="day"><input type="checkbox" value="4" aria-label="Donnerstag"><span aria-hidden="true">Do</span></label>
+            <label class="day"><input type="checkbox" value="5" aria-label="Freitag"><span aria-hidden="true">Fr</span></label>
+            <label class="day"><input type="checkbox" value="6" aria-label="Samstag"><span aria-hidden="true">Sa</span></label>
+            <label class="day"><input type="checkbox" value="7" aria-label="Sonntag"><span aria-hidden="true">So</span></label>
+          </div>
+          <label class="mini date-field" hidden>
+            <span>Datum</span>
+            <input class="date-input" type="date">
           </label>
-          <label class="mini">
-            <span>Frist bis</span>
-            <input id="newDeadline" type="time">
-          </label>
+          <button type="button" class="more-btn" aria-expanded="false" aria-controls="addMore">
+            <svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
+            <span>Timer und Frist</span>
+            <svg class="ico chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+          <div class="more add-more" id="addMore" hidden>
+            <label class="mini">
+              <span>Zeitlimit in Min</span>
+              <input id="newLimit" type="number" inputmode="numeric" min="1" max="1440" placeholder="ohne">
+            </label>
+            <label class="mini">
+              <span>Frist bis</span>
+              <input id="newDeadline" type="time">
+            </label>
+          </div>
         </div>
       </form>
 
-      <ul class="tasks" id="taskList" aria-label="Aufgaben von heute"></ul>
-      <p class="empty" id="empty" hidden>Noch keine Aufgaben für heute. Schreib oben deine erste hinein.</p>
+      <section class="view" id="viewToday" role="tabpanel" aria-labelledby="tabToday">
+        <ul class="tasks" id="taskList" aria-label="Aufgaben von heute"></ul>
+        <div class="empty" id="empty" hidden>
+          <p class="empty-title" id="emptyTitle">Heute ist nichts offen</p>
+          <button type="button" class="btn primary" id="emptyAdd">Aufgabe hinzufügen</button>
+        </div>
+      </section>
+
+      <section class="view" id="viewAll" role="tabpanel" aria-labelledby="tabAll" hidden>
+        <details class="group" data-type="daily" open>
+          <summary>
+            <span class="type-ico" data-icon="daily" aria-hidden="true"></span>
+            <span class="group-name">Täglich</span>
+            <span class="group-count"></span>
+            <svg class="ico chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+          </summary>
+          <ul class="rows" aria-label="Tägliche Aufgaben"></ul>
+          <p class="group-empty" hidden>Keine täglichen Aufgaben</p>
+        </details>
+        <details class="group" data-type="weekly" open>
+          <summary>
+            <span class="type-ico" data-icon="weekly" aria-hidden="true"></span>
+            <span class="group-name">Wöchentlich</span>
+            <span class="group-count"></span>
+            <svg class="ico chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+          </summary>
+          <ul class="rows" aria-label="Wöchentliche Aufgaben"></ul>
+          <p class="group-empty" hidden>Keine wöchentlichen Aufgaben</p>
+        </details>
+        <details class="group" data-type="once" open>
+          <summary>
+            <span class="type-ico" data-icon="once" aria-hidden="true"></span>
+            <span class="group-name">Einmalig</span>
+            <span class="group-count"></span>
+            <svg class="ico chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+          </summary>
+          <ul class="rows" aria-label="Einmalige Aufgaben"></ul>
+          <p class="group-empty" hidden>Keine einmaligen Aufgaben</p>
+        </details>
+      </section>
 
       <section class="panel" aria-labelledby="backupHeading">
         <h2 id="backupHeading">Datensicherung</h2>
@@ -70,14 +138,19 @@
       <section class="panel" aria-labelledby="notesHeading">
         <h2 id="notesHeading">Gut zu wissen</h2>
         <ul class="notes">
+          <li>Wische eine Aufgabe nach links, um sie zu bearbeiten oder zu löschen. Nach rechts wischen oder daneben tippen schließt sie wieder.</li>
           <li>Der Alarm ertönt nur zuverlässig, solange die App geöffnet und der Bildschirm an ist. Benachrichtigungen im Hintergrund bräuchten einen Server, den diese App bewusst nicht nutzt.</li>
           <li>Für den Ton: Stummschalter am iPhone aus und Lautstärke hoch. Vibration unterstützt Safari nur eingeschränkt.</li>
           <li>Timer zählen weiter, auch wenn du die App schließt oder das iPhone sperrst.</li>
-          <li>Nach Mitternacht beginnt ein neuer Tag: Häkchen und gemessene Zeiten starten bei null. Aufgaben, Zeitlimits und Fristen bleiben.</li>
+          <li>Nach Mitternacht beginnt ein neuer Tag: Häkchen, Timer und gemessene Zeiten der täglichen und wöchentlichen Aufgaben starten bei null. Erledigte einmalige Aufgaben verschwinden am nächsten Tag und werden nach 7 Tagen gelöscht.</li>
         </ul>
       </section>
     </main>
   </div>
+
+  <button type="button" class="fab" id="fab" aria-expanded="false" aria-controls="addForm" aria-label="Neue Aufgabe">
+    <svg class="ico ico-bold" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+  </button>
 
   <dialog class="sheet" id="editSheet" aria-labelledby="editHeading">
     <form id="editForm" novalidate>
@@ -86,18 +159,45 @@
         <span>Aufgabe</span>
         <input id="editTitle" type="text" maxlength="200" enterkeyhint="done" required>
       </label>
-      <div class="field-row">
-        <label class="field">
-          <span>Zeitlimit in Min</span>
-          <input id="editLimit" type="number" inputmode="numeric" min="1" max="1440" placeholder="ohne">
+      <div class="sched edit-sched">
+        <div class="type-pick" role="radiogroup" aria-label="Wiederholung">
+          <label class="seg"><input type="radio" name="type" value="daily" checked><span>Täglich</span></label>
+          <label class="seg"><input type="radio" name="type" value="weekly"><span>Wöchentlich</span></label>
+          <label class="seg"><input type="radio" name="type" value="once"><span>Einmalig</span></label>
+        </div>
+        <div class="days" role="group" aria-label="Wochentage" hidden>
+          <label class="day"><input type="checkbox" value="1" aria-label="Montag"><span aria-hidden="true">Mo</span></label>
+          <label class="day"><input type="checkbox" value="2" aria-label="Dienstag"><span aria-hidden="true">Di</span></label>
+          <label class="day"><input type="checkbox" value="3" aria-label="Mittwoch"><span aria-hidden="true">Mi</span></label>
+          <label class="day"><input type="checkbox" value="4" aria-label="Donnerstag"><span aria-hidden="true">Do</span></label>
+          <label class="day"><input type="checkbox" value="5" aria-label="Freitag"><span aria-hidden="true">Fr</span></label>
+          <label class="day"><input type="checkbox" value="6" aria-label="Samstag"><span aria-hidden="true">Sa</span></label>
+          <label class="day"><input type="checkbox" value="7" aria-label="Sonntag"><span aria-hidden="true">So</span></label>
+        </div>
+        <label class="field date-field" hidden>
+          <span>Datum</span>
+          <input class="date-input" type="date">
         </label>
-        <div class="field">
-          <label for="editDeadline">Frist bis</label>
-          <input id="editDeadline" type="time">
+        <button type="button" class="more-btn" aria-expanded="false" aria-controls="editMore">
+          <svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
+          <span>Timer und Frist</span>
+          <svg class="ico chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        <div class="more edit-more" id="editMore" hidden>
+          <div class="field-row">
+            <label class="field">
+              <span>Zeitlimit in Min</span>
+              <input id="editLimit" type="number" inputmode="numeric" min="1" max="1440" placeholder="ohne">
+            </label>
+            <div class="field">
+              <label for="editDeadline">Frist bis</label>
+              <input id="editDeadline" type="time">
+            </div>
+          </div>
+          <button type="button" class="text-btn" id="clearDeadline">Frist entfernen</button>
+          <p class="field-hint">Ohne Zeitlimit misst der Timer nur die verbrauchte Zeit.</p>
         </div>
       </div>
-      <button type="button" class="text-btn" id="clearDeadline">Frist entfernen</button>
-      <p class="field-hint">Ohne Zeitlimit misst der Timer nur die verbrauchte Zeit.</p>
       <div class="sheet-actions">
         <button type="button" class="btn ghost" id="cancelEdit">Abbrechen</button>
         <button type="submit" class="btn primary">Speichern</button>
@@ -108,48 +208,73 @@
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <template id="taskTpl">
-    <li class="task">
-      <div class="task-top">
-        <label class="check">
-          <input type="checkbox" data-action="done">
-          <span class="box" aria-hidden="true">
-            <svg class="ico" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
-          </span>
-        </label>
-        <p class="task-title"></p>
-        <div class="task-actions">
-          <button type="button" class="icon-btn" data-action="edit" aria-label="Aufgabe bearbeiten">
-            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9a2.83 2.83 0 0 0-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>
+    <li class="swipe task">
+      <div class="card">
+        <div class="task-top">
+          <label class="check">
+            <input type="checkbox" data-action="done">
+            <span class="box" aria-hidden="true">
+              <svg class="ico" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>
+            </span>
+          </label>
+          <p class="task-title"></p>
+          <span class="type-ico" role="img"></span>
+          <p class="task-meta">
+            <span class="overdue-note"></span>
+            <span class="deadline">
+              <svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
+              <span class="dl-at"></span>
+              <span class="dl-left"></span>
+            </span>
+            <span class="done-note"></span>
+          </p>
+        </div>
+        <div class="timer">
+          <svg class="ring" viewBox="0 0 44 44" aria-hidden="true">
+            <circle class="ring-track" cx="22" cy="22" r="18"/>
+            <circle class="ring-bar" cx="22" cy="22" r="18"/>
+          </svg>
+          <div class="timer-readout">
+            <span class="timer-time" role="timer">00:00</span>
+            <span class="timer-cap"></span>
+          </div>
+          <button type="button" class="play" data-action="timer">
+            <span class="play-ico" aria-hidden="true"></span>
+            <span class="play-label">Start</span>
           </button>
-          <button type="button" class="icon-btn del" data-action="delete" aria-label="Aufgabe löschen">
-            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4h6v3"/></svg>
-            <span class="del-text">Löschen?</span>
+          <button type="button" class="icon-btn" data-action="reset" aria-label="Timer zurücksetzen">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v4h4"/></svg>
           </button>
         </div>
-        <p class="task-meta">
-          <span class="deadline">
-            <svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
-            <span class="dl-at"></span>
-            <span class="dl-left"></span>
-          </span>
-          <span class="done-note"></span>
-        </p>
       </div>
-      <div class="timer">
-        <svg class="ring" viewBox="0 0 44 44" aria-hidden="true">
-          <circle class="ring-track" cx="22" cy="22" r="18"/>
-          <circle class="ring-bar" cx="22" cy="22" r="18"/>
-        </svg>
-        <div class="timer-readout">
-          <span class="timer-time" role="timer">00:00</span>
-          <span class="timer-cap"></span>
-        </div>
-        <button type="button" class="play" data-action="timer">
-          <span class="play-ico" aria-hidden="true"></span>
-          <span class="play-label">Start</span>
+      <div class="actions">
+        <button type="button" class="act act-edit" data-action="edit" aria-label="Aufgabe bearbeiten">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9a2.83 2.83 0 0 0-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>
         </button>
-        <button type="button" class="icon-btn" data-action="reset" aria-label="Timer zurücksetzen">
-          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v4h4"/></svg>
+        <button type="button" class="act act-del" data-action="delete" aria-label="Aufgabe löschen">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4h6v3"/></svg>
+          <span class="del-text">Löschen?</span>
+        </button>
+      </div>
+    </li>
+  </template>
+
+  <template id="rowTpl">
+    <li class="swipe row">
+      <div class="card">
+        <span class="type-ico" aria-hidden="true"></span>
+        <div class="row-body">
+          <p class="row-title"></p>
+          <p class="row-meta"></p>
+        </div>
+      </div>
+      <div class="actions">
+        <button type="button" class="act act-edit" data-action="edit" aria-label="Aufgabe bearbeiten">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9a2.83 2.83 0 0 0-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>
+        </button>
+        <button type="button" class="act act-del" data-action="delete" aria-label="Aufgabe löschen">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M9 7V4h6v3"/></svg>
+          <span class="del-text">Löschen?</span>
         </button>
       </div>
     </li>

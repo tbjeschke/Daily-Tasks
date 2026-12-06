@@ -1,7 +1,8 @@
 # Daily Tasks – Anleitung
 
-Deine Tagesaufgaben mit Timer und Fristen als App auf dem iPhone.
-Alles läuft im Browser, ohne Server. Deine Daten bleiben auf deinem iPhone.
+Deine täglichen, wöchentlichen und einmaligen Aufgaben mit Timer und Fristen
+als App auf dem iPhone. Alles läuft im Browser, ohne Server. Deine Daten
+bleiben auf deinem iPhone.
 
 ---
 
@@ -11,7 +12,7 @@ Alles läuft im Browser, ohne Server. Deine Daten bleiben auf deinem iPhone.
 |-----------------------|-----------------------------------------------------------|
 | `index.html`          | Die Seite selbst                                          |
 | `style.css`           | Aussehen (grün-schwarz, Dark Mode folgt dem iPhone)       |
-| `app.js`              | Aufgaben, Timer, Fristen, Reset, Backup                   |
+| `app.js`              | Aufgabentypen, Timer, Fristen, Reset, Wischgeste, Backup  |
 | `manifest.json`       | Macht die Seite zur installierbaren App                   |
 | `service-worker.js`   | Speichert alle Dateien, damit die App offline startet     |
 | `icons/`              | App-Icons (180 × 180 und 512 × 512 Pixel)                 |
@@ -66,24 +67,66 @@ Die speichert die App ausschließlich auf deinem iPhone.
 
 ## 4. Bedienung
 
-**Aufgabe anlegen:** Oben ins Feld „Was steht heute an?“ tippen. Darunter
-erscheinen zwei optionale Felder:
-- **Zeitlimit in Min** – z. B. `25`. Leer lassen = Stoppuhr ohne Limit.
-- **Frist bis** – eine Uhrzeit, z. B. 18:00.
+### Zwei Reiter
+Unter dem Datum stehen zwei Reiter:
+- **Heute** zeigt nur, was heute fällig ist. Reihenfolge: zuerst überfällige
+  Aufgaben, dann Aufgaben mit Frist nach Uhrzeit, dann alle übrigen.
+- **Alle Aufgaben** zeigt alles in drei Gruppen: **Täglich**, **Wöchentlich**,
+  **Einmalig**. Tippe auf eine Gruppe, um sie auf- oder zuzuklappen.
+  Wöchentliche Aufgaben zeigen ihre Tage (z. B. „Mo, Do“), einmalige ihr Datum.
 
-Dann auf **+** tippen oder Return drücken.
+### Drei Aufgabentypen
+| Typ | Erscheint | Symbol |
+|---|---|---|
+| **Täglich** | jeden Tag | Wiederholungs-Pfeil |
+| **Wöchentlich** | nur an den gewählten Wochentagen, z. B. Mo und Do | Kalender |
+| **Einmalig** | an ihrem Datum – bleibt sichtbar, bis du sie erledigst | Punkt |
 
-**Abhaken:** Kreis links antippen. Die Aufgabe wird grau und durchgestrichen,
-ihr Timer stoppt, und die Zeit bleibt sichtbar („Erledigt in 18 Min“).
-Nochmal antippen hebt das Häkchen wieder auf.
+Eine einmalige Aufgabe, die du nicht erledigst, steht an den Folgetagen ganz
+oben mit dem Hinweis **„Überfällig seit 2 Tagen“**. Nach dem Abhaken
+verschwindet sie am nächsten Tag aus „Heute“.
 
-**Bearbeiten:** Stift antippen. Titel, Zeitlimit und Frist ändern → **Speichern**.
-„Frist entfernen“ löscht die Uhrzeit.
+### Aufgabe anlegen
+1. Unten rechts auf den runden **+**-Knopf tippen. Oben öffnet sich das
+   Eingabefeld.
+2. Titel eintippen.
+3. Darunter den Typ wählen: **Täglich** (Standard), **Wöchentlich** oder
+   **Einmalig**.
+   - Bei **Wöchentlich** erscheinen sieben runde Knöpfe **Mo** bis **So** –
+     die gewünschten Tage antippen.
+   - Bei **Einmalig** erscheint ein Datumsfeld mit dem heutigen Datum.
+4. Optional **Timer und Frist** antippen:
+   - **Zeitlimit in Min** – z. B. `25`. Leer lassen = Stoppuhr ohne Limit.
+   - **Frist bis** – eine Uhrzeit, z. B. 18:00.
+5. Auf das grüne **+** tippen oder Return drücken.
 
-**Löschen:** Papierkorb antippen → Button wird rot mit „Löschen?“ →
-innerhalb von 3 Sekunden nochmal tippen. Sonst passiert nichts.
+Das Feld bleibt offen, damit du gleich die nächste Aufgabe eintragen kannst.
+Der runde Knopf unten rechts (jetzt ein **×**) schließt es wieder.
+Ist eine neue Aufgabe heute nicht fällig, meldet die App kurz, wann sie
+erscheint, z. B. „Gespeichert für Mo, Do“.
 
-**Timer:**
+### Abhaken
+Kreis links antippen. Die Aufgabe wird grau und durchgestrichen, ihr Timer
+stoppt, und die Zeit bleibt sichtbar („Erledigt in 18 Min“). Nochmal antippen
+hebt das Häkchen wieder auf.
+
+### Bearbeiten und Löschen: nach links wischen
+1. Eine Aufgabe **nach links wischen**. Die Karte rutscht zur Seite, rechts
+   erscheinen zwei Knöpfe:
+   - oben grau mit **Stift** = Bearbeiten
+   - unten rot mit **Papierkorb** = Löschen
+2. **Stift:** Titel, Typ, Wochentage, Datum, Zeitlimit und Frist ändern →
+   **Speichern**. „Frist entfernen“ löscht die Uhrzeit.
+3. **Papierkorb:** Der Knopf zeigt „Löschen?“ → innerhalb von 3 Sekunden
+   nochmal tippen. Sonst passiert nichts.
+4. Schließen: Karte **nach rechts wischen** oder **daneben tippen**.
+   Es ist immer nur eine Karte offen.
+
+Das funktioniert in beiden Reitern. Wische **waagerecht** – schräge oder
+senkrechte Bewegungen scrollen ganz normal. Haken, Start-Knopf und Stoppuhr
+reagieren weiter auf einfaches Antippen.
+
+### Timer
 - **Start** – ein Tipp genügt. Es läuft immer nur ein Timer; startest du einen
   anderen, pausiert der laufende automatisch.
 - **Pause** / **Weiter** – derselbe Knopf.
@@ -93,15 +136,27 @@ innerhalb von 3 Sekunden nochmal tippen. Sonst passiert nichts.
   zählt als Überzeit weiter, z. B. `+02:14`.
 - Ohne Zeitlimit zählt die Anzeige vorwärts.
 
-**Fristen:** Die Karte zeigt die Restzeit bis zur Uhrzeit. Eine Stunde vorher
-wird die Anzeige **orange**, danach **rot** mit „Überfällig“.
+### Fristen
+Die Karte zeigt die Restzeit bis zur Uhrzeit. Eine Stunde vorher wird die
+Anzeige **orange**, danach **rot** mit „Überfällig“.
 
-**Kopfbereich:** Fortschrittsbalken mit „3 von 7 erledigt“ und darunter die
-gesamte Zeit, die du heute mit Aufgaben verbracht hast.
+### Kopfbereich
+Fortschrittsbalken mit „3 von 7 erledigt“ – er zählt nur die Aufgaben von
+heute. Darunter die gesamte Zeit, die du heute mit Aufgaben verbracht hast.
+Ist heute nichts fällig, zeigt die Liste „Heute ist nichts offen“ mit einem
+Knopf zum Hinzufügen.
 
-**Neuer Tag:** Nach Mitternacht werden alle Häkchen, Timer und gemessenen
-Zeiten zurückgesetzt. Aufgaben, Zeitlimits und Fristen bleiben. Das prüft die
-App beim Öffnen und auch, während sie offen ist.
+### Neuer Tag
+Nach Mitternacht gilt:
+- **Täglich und wöchentlich:** Häkchen, Timer und gemessene Zeiten starten bei
+  null. Zeitlimits und Fristen bleiben.
+- **Einmalig, noch offen:** bleibt in „Heute“ und zeigt, seit wie vielen Tagen
+  sie überfällig ist. Die gemessene Zeit bleibt erhalten, ein laufender Timer
+  stoppt um Mitternacht.
+- **Einmalig, erledigt:** verschwindet aus „Heute“ und wird nach 7 Tagen
+  gelöscht. Bis dahin siehst du sie durchgestrichen unter „Alle Aufgaben“.
+
+Das prüft die App beim Öffnen und auch, während sie offen ist.
 
 ---
 
@@ -127,7 +182,8 @@ App beim Öffnen und auch, während sie offen ist.
 ## 6. Datensicherung (Backup)
 
 iOS kann Website-Daten löschen, wenn du die App lange nicht öffnest.
-Ein Backup schützt deine Aufgaben, Zeitlimits und Fristen.
+Ein Backup schützt deine Aufgaben mit Typ, Wochentagen, Datum, Zeitlimit und
+Frist.
 
 **Exportieren**
 1. In der App ganz nach unten scrollen → **Backup exportieren**.
@@ -135,41 +191,60 @@ Ein Backup schützt deine Aufgaben, Zeitlimits und Fristen.
 3. Einen Ordner wählen, am besten in **iCloud Drive** → **Sichern**.
    Die Datei heißt z. B. `daily-tasks-backup-2026-12-06.json`.
 
+Erledigte einmalige Aufgaben sind abgeschlossen und kommen nicht mit ins Backup.
+
 **Importieren**
 1. **Backup importieren** antippen.
 2. Die `.json`-Datei in der Dateien-App auswählen.
 3. Die Rückfrage bestätigen. **Achtung:** Der Import ersetzt deine aktuellen
    Aufgaben.
 
+Auch **alte Backups** aus der ersten Version lassen sich importieren. Ihre
+Aufgaben werden zu täglichen Aufgaben.
+
 Unter den Knöpfen steht, wann du zuletzt gesichert hast. Nach 14 Tagen ohne
 Backup färbt sich der Hinweis orange. Ein Backup pro Woche ist eine gute Routine.
 
 ---
 
-## 7. Später etwas ändern (Updates)
+## 7. Neue Version veröffentlichen und auf dem iPhone aktualisieren
 
-1. Datei am PC ändern.
-2. Änderung zu GitHub hochladen – entweder im Projektordner per Git:
+### Veröffentlichen
+Im Projektordner am PC (PowerShell), nacheinander:
 
-   ```powershell
-   git add -A
-   ```
-   ```powershell
-   git commit -m "Beschreibung der Änderung"
-   ```
-   ```powershell
-   git push
-   ```
+```powershell
+git add index.html style.css app.js service-worker.js ANLEITUNG.md
+```
+```powershell
+git commit -m "Aufgabentypen, Reiter und Wischgeste"
+```
+```powershell
+git push
+```
 
-   oder auf github.com im Repository über **Add file → Upload files**
-   (gleicher Dateiname überschreibt) → **Commit changes**.
-3. 1–2 Minuten warten, bis GitHub Pages die neue Version veröffentlicht hat.
-   Beim nächsten Öffnen mit Internet lädt die App sie automatisch.
-4. Falls noch die alte Version erscheint: App im App-Umschalter ganz schließen
-   und neu öffnen.
+Statt per Git geht es auch auf github.com im Repository über
+**Add file → Upload files** (gleicher Dateiname überschreibt) → **Commit changes**.
 
-Fügst du **neue Dateien** hinzu, trage sie in `service-worker.js` in die Liste
-`ASSETS` ein und erhöhe `CACHE_VERSION` (z. B. auf `tasks-v2`).
+Danach 1–2 Minuten warten. Ob die neue Version online ist, siehst du am PC
+unter der App-Adresse: Unter dem Datum stehen jetzt die Reiter
+**Heute** und **Alle Aufgaben**.
+
+### Auf dem iPhone aktualisieren
+1. Die App über das Icon auf dem Home-Bildschirm öffnen – **mit Internet**.
+   Sie lädt die neue Version automatisch.
+2. Siehst du noch keine Reiter: App im App-Umschalter ganz nach oben
+   wegwischen und neu öffnen.
+3. **Nicht** löschen und neu installieren – dabei gingen deine Aufgaben
+   verloren. Das Icon bleibt einfach, wie es ist.
+
+Deine bisherigen Aufgaben übernimmt die neue Version automatisch als
+**tägliche** Aufgaben. Es geht nichts verloren. Sicherheitshalber vorher ein
+Backup exportieren schadet trotzdem nicht.
+
+### Später weitere Änderungen
+Gleicher Ablauf: Datei ändern, hochladen, App neu öffnen. Fügst du **neue
+Dateien** hinzu, trage sie in `service-worker.js` in die Liste `ASSETS` ein und
+erhöhe `CACHE_VERSION` (aktuell `tasks-v2`, dann `tasks-v3`).
 
 ---
 
@@ -182,7 +257,8 @@ node .claude/serve.js
 ```
 
 Dann im Browser <http://localhost:5173> öffnen. In den Entwicklertools
-(F12 → Gerätesymbol) kannst du die iPhone-Ansicht einschalten.
+(F12 → Gerätesymbol) kannst du die iPhone-Ansicht einschalten. Wischen geht
+dort mit gedrückter Maustaste.
 
 ---
 
@@ -191,7 +267,10 @@ Dann im Browser <http://localhost:5173> öffnen. In den Entwicklertools
 | Problem | Lösung |
 |---|---|
 | „Zum Home-Bildschirm“ fehlt | Seite in **Safari** öffnen, nicht in einer anderen App. Im Teilen-Menü ganz nach unten scrollen. |
-| App öffnet sich mit Safari-Leisten | Icon löschen und neu hinzufügen; Schalter „Als Web-App öffnen“ eingeschaltet lassen. |
+| App öffnet sich mit Safari-Leisten | Icon löschen und neu hinzufügen; Schalter „Als Web-App öffnen“ eingeschaltet lassen. Vorher Backup exportieren! |
+| Noch die alte Version ohne Reiter | App mit Internet öffnen, im App-Umschalter schließen und neu öffnen. Ein paar Minuten nach dem Hochladen nochmal probieren. |
+| Wischen öffnet nichts | Waagerecht über die Karte wischen, nicht schräg. Senkrechte Bewegungen scrollen die Liste. |
+| Eine Aufgabe fehlt in „Heute“ | Unter **Alle Aufgaben** nachsehen: Wöchentliche erscheinen nur an ihren Tagen, einmalige erst ab ihrem Datum. |
 | Kein Ton | Stummschalter, Lautstärke, App muss offen und der Bildschirm an sein. Einmal in der App irgendwo tippen – iOS gibt Ton erst nach einer Berührung frei. |
 | Aufgaben sind weg | Backup importieren (Abschnitt 6). |
 | Offline startet nichts | Die App muss einmal mit Internet vom Home-Bildschirm geöffnet worden sein. |
