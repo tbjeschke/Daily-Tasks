@@ -25,6 +25,7 @@
   const TICK_MS = 250;
   const KEEP_DONE_DAYS = 7; // erledigte einmalige Aufgaben werden danach gelöscht
   const SWIPE_W = 90; // so weit rutscht eine Karte beim Wischen zur Seite
+  const MOVE_MS = 200; // Dauer, mit der eine Karte an ihren neuen Platz gleitet
 
   const TYPES = ['daily', 'weekly', 'once'];
   const TYPE_NAME = { daily: 'Täglich', weekly: 'Wöchentlich', once: 'Einmalig' };
@@ -346,13 +347,18 @@
     return daysBetween(t.date, key);
   }
 
-  /** Aufgaben für „Heute“: überfällige, dann mit Frist nach Uhrzeit, dann alle übrigen. */
+  /**
+   * Aufgaben für „Heute“: überfällige, dann mit Frist nach Uhrzeit, dann alle übrigen.
+   * Erledigte stehen am Ende, in derselben Reihenfolge. Eine überfällige Aufgabe, die heute
+   * abgehakt wurde, bleibt in ihrer Gruppe. Wird sie wieder abgewählt, steht sie am alten Platz.
+   */
   function todayTasks(key = dayKey()) {
-    const rank = (t) => (overdueDays(t, key) ? 0 : t.deadline ? 1 : 2);
+    const rank = (t) => (t.type === 'once' && t.date < key ? 0 : t.deadline ? 1 : 2);
     return state.tasks
       .map((t, i) => ({ t, i, r: rank(t) }))
       .filter(({ t }) => isDueOn(t, key))
       .sort((a, b) => {
+        if (a.t.done !== b.t.done) return a.t.done ? 1 : -1;
         if (a.r !== b.r) return a.r - b.r;
         if (a.r === 0 && a.t.date !== b.t.date) return a.t.date < b.t.date ? -1 : 1;
         if (a.r === 1 && a.t.deadline !== b.t.deadline) return a.t.deadline < b.t.deadline ? -1 : 1;
@@ -694,12 +700,52 @@
     setText(el.todayTime, `Heute mit Aufgaben verbracht: ${humanMin(Math.floor(totalMs / 60000))}`);
   }
 
+  /** Merkt sich, wo jede Karte in „Heute“ gerade steht (leer, wenn der Reiter verborgen ist). */
+  function listPositions() {
+    const pos = new Map();
+    if (el.viewToday.hidden || reduceMotion()) return pos;
+    for (const li of el.list.children) pos.set(li.dataset.id, li.getBoundingClientRect().top);
+    return pos;
+  }
+
+  /**
+   * Lässt Karten, die ihren Platz gewechselt haben, vom alten zum neuen Platz gleiten.
+   * Die Karte mit dem weitesten Weg, meist die gerade abgehakte, liegt dabei oben.
+   */
+  function animateMoves(before) {
+    if (!before.size) return;
+    const moved = [];
+    for (const li of el.list.children) {
+      const top = before.get(li.dataset.id);
+      if (top === undefined) continue;
+      const dy = top - li.getBoundingClientRect().top;
+      if (Math.abs(dy) < 1) continue;
+      li.style.transition = 'none';
+      li.style.transform = `translateY(${dy}px)`;
+      moved.push({ li, dy });
+    }
+    if (!moved.length) return;
+    const lead = moved.reduce((a, b) => (Math.abs(b.dy) > Math.abs(a.dy) ? b : a));
+    lead.li.style.zIndex = '2';
+    void el.list.offsetHeight; // Startposition festschreiben, dann losgleiten
+    moved.forEach(({ li }) => {
+      li.style.transition = `transform ${MOVE_MS}ms cubic-bezier(0.2, 0.8, 0.2, 1)`;
+      li.style.transform = '';
+      setTimeout(() => {
+        li.style.transition = '';
+        li.style.zIndex = '';
+      }, MOVE_MS + 40);
+    });
+  }
+
   function renderAll() {
     resetSwipe();
+    const before = listPositions();
     renderHeader();
     renderToday();
     renderAllView();
     updateLive();
+    animateMoves(before);
     renderBackupInfo();
   }
 
@@ -1197,8 +1243,15 @@
     const cb = e.target.closest('[data-action="done"]');
     if (!cb) return;
     const li = cb.closest('.swipe');
+    const id = li.dataset.id;
+    const hadFocus = document.activeElement === cb;
     disarmDelete();
-    setDone(li.dataset.id, cb.checked);
+    setDone(id, cb.checked);
+    // Die Karte wird neu gezeichnet und wandert: der Fokus wandert mit.
+    if (hadFocus) {
+      const box = el.list.querySelector(`.swipe[data-id="${CSS.escape(id)}"] [data-action="done"]`);
+      if (box) box.focus({ preventScroll: true });
+    }
   });
 
   function onCardClick(e) {
@@ -1424,6 +1477,98 @@
       toast(err && err.message ? err.message : 'Import fehlgeschlagen');
     }
   });
+
+  /* ================= Gleitender Textcursor ================= */
+
+  /**
+   * Wie in Word: Beim Schreiben springt der Cursor nicht von Buchstabe zu Buchstabe,
+   * er gleitet. Der echte Cursor wird unsichtbar, ein eigener Strich folgt der
+   * Schreibposition. Ist Text markiert, verschwindet er wie der echte Cursor.
+   */
+  const caretMirror = document.createElement('span');
+  caretMirror.className = 'caret-mirror';
+  caretMirror.setAttribute('aria-hidden', 'true');
+  document.body.append(caretMirror);
+  const CARET_FONT = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fontStretch', 'letterSpacing',
+    'wordSpacing', 'fontKerning', 'fontFeatureSettings', 'fontVariantNumeric', 'textTransform', 'textRendering'];
+
+  function smoothCaret(input) {
+    const host = input.parentElement;
+    const caret = document.createElement('span');
+    caret.className = 'caret';
+    caret.setAttribute('aria-hidden', 'true');
+    host.classList.add('caret-host');
+    host.append(caret);
+    input.classList.add('caret-input');
+
+    let raf = 0;
+    let idle = 0;
+    let last = '';
+    let shown = false;
+    let cs = null;
+
+    function hide() {
+      caret.classList.remove('on', 'typing');
+      shown = false;
+    }
+
+    // Prüft jedes Bild, ob sich Text, Cursor oder Scroll-Lage geändert haben.
+    // So folgt der Strich auch Autokorrektur, Diktat und dem Leertasten-Trackpad auf dem iPhone.
+    function frame() {
+      raf = requestAnimationFrame(frame);
+      const s = input.selectionStart;
+      const e = input.selectionEnd;
+      const key = `${s}|${e}|${input.value}|${input.scrollLeft}|${input.clientWidth}|${input.offsetLeft}|${input.offsetTop}`;
+      if (key === last) return;
+      last = key;
+      if (s === null || s !== e) {
+        hide();
+        return;
+      }
+
+      caretMirror.textContent = input.value.slice(0, s);
+      const width = caretMirror.getBoundingClientRect().width;
+      const start = input.clientLeft + parseFloat(cs.paddingLeft);
+      const end = input.clientLeft + input.clientWidth - parseFloat(cs.paddingRight);
+      const x = Math.min(Math.max(start + width - input.scrollLeft, start), end);
+      const h = Math.round(parseFloat(cs.fontSize) * 1.25);
+      const y = (input.offsetHeight - h) / 2;
+      const pos = `translate(${(input.offsetLeft + x - 1).toFixed(2)}px, ${(input.offsetTop + y).toFixed(2)}px)`;
+      caret.style.height = `${h}px`;
+      if (shown) {
+        caret.style.transform = pos;
+      } else {
+        // Beim Erscheinen sofort an Ort und Stelle, nicht von irgendwo hergleiten
+        caret.style.transition = 'none';
+        caret.style.transform = pos;
+        void caret.offsetWidth;
+        caret.style.transition = '';
+        caret.classList.add('on');
+        shown = true;
+      }
+      // Beim Schreiben ruhig stehen, erst in der Pause blinken
+      caret.classList.add('typing');
+      clearTimeout(idle);
+      idle = setTimeout(() => caret.classList.remove('typing'), 500);
+    }
+
+    input.addEventListener('focus', () => {
+      cs = getComputedStyle(input);
+      CARET_FONT.forEach((p) => {
+        caretMirror.style[p] = cs[p];
+      });
+      last = '';
+      cancelAnimationFrame(raf);
+      frame();
+    });
+    input.addEventListener('blur', () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(idle);
+      hide();
+    });
+  }
+
+  [el.newTitle, el.editTitle, el.newLimit, el.editLimit].forEach(smoothCaret);
 
   /* ================= Start ================= */
 

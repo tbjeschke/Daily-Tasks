@@ -71,6 +71,8 @@ Die speichert die App ausschließlich auf deinem iPhone.
 Unter dem Datum stehen zwei Reiter:
 - **Heute** zeigt nur, was heute fällig ist. Reihenfolge: zuerst überfällige
   Aufgaben, dann Aufgaben mit Frist nach Uhrzeit, dann alle übrigen.
+  Erledigte Aufgaben rutschen ans Ende, in derselben Reihenfolge. Offene
+  stehen so immer oben.
 - **Alle Aufgaben** zeigt alles in drei Gruppen: **Täglich**, **Wöchentlich**,
   **Einmalig**. Tippe auf eine Gruppe, um sie auf- oder zuzuklappen.
   Wöchentliche Aufgaben zeigen ihre Tage (z. B. „Mo, Do“), einmalige ihr Datum.
@@ -105,10 +107,15 @@ Der runde Knopf unten rechts (jetzt ein **×**) schließt es wieder.
 Ist eine neue Aufgabe heute nicht fällig, meldet die App kurz, wann sie
 erscheint, z. B. „Gespeichert für Mo, Do“.
 
+Beim Schreiben gleitet der grüne Cursor weich von Buchstabe zu Buchstabe,
+wie in Word. Das gilt für den Titel und das Zeitlimit, beim Anlegen und beim
+Bearbeiten. Solange du tippst, steht er ruhig, in der Pause blinkt er.
+
 ### Abhaken
 Kreis links antippen. Die Aufgabe wird grau und durchgestrichen, ihr Timer
-stoppt, und die Zeit bleibt sichtbar („Erledigt in 18 Min“). Nochmal antippen
-hebt das Häkchen wieder auf.
+stoppt, und die Zeit bleibt sichtbar („Erledigt in 18 Min“). Die Karte
+gleitet ans Ende der Liste. Nochmal antippen hebt das Häkchen wieder auf, und
+die Aufgabe springt an ihren alten Platz zurück.
 
 ### Bearbeiten und Löschen: nach links wischen
 1. Eine Aufgabe **nach links wischen**. Die Karte rutscht zur Seite, rechts

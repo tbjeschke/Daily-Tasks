@@ -1045,3 +1045,40 @@ input[type="file"]:focus-visible + .btn,
     animation-duration: 0.01ms !important;
   }
 }
+
+/* ---------- Gleitender Textcursor (wie in Word) ---------- */
+.caret-host { position: relative; }
+.caret-input { caret-color: transparent; }
+.caret {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--green);
+  pointer-events: none;
+  opacity: 0;
+  transition: transform 0.1s cubic-bezier(0.25, 0.8, 0.3, 1);
+  will-change: transform;
+}
+.caret.on {
+  opacity: 1;
+  animation: caret-blink 1.06s steps(1, end) infinite;
+}
+.caret.on.typing { animation: none; }
+@keyframes caret-blink {
+  0% { opacity: 1; }
+  50% { opacity: 0; }
+}
+.caret-mirror {
+  position: absolute;
+  top: 0;
+  left: -9999px;
+  visibility: hidden;
+  white-space: pre;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .caret.on { animation: none; }
+}
